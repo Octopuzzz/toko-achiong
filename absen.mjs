@@ -65,11 +65,14 @@ PASSWORD=
 COMPANY_ID=
 
 # 1 = absen benar-benar dikirim. Kosong = read only.
-KIRIM_SUNGGUHAN=
+KIRIM_SUNGGUHAN=1
 
 # Lokasi kantor, hanya untuk menghitung jarak di form.
 KANTOR_LAT=-6.230255
 KANTOR_LONG=106.846840
+
+HUMAN_LAT=
+HUMAN_LONG=
 
 # Alamat Tailscale laptop ini, kalau mau dibuka dari HP. Contoh: macbook.nama-tailnet.ts.net
 ALAMAT_HP=
@@ -86,12 +89,19 @@ function office() {
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
+function human() {
+  const lat = parseFloat(env("HUMAN_LAT") || env("KANTOR_LAT")),
+    lng = parseFloat(env("HUMAN_LONG") || env("KANTOR_LONG"));
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
 const config = {
   email: env("EMAIL"),
   password: process.env.PASSWORD ?? "",
   companyId: env("COMPANY_ID"),
   real: env("KIRIM_SUNGGUHAN") === "1", // selain "1" = read only
   office: office(),
+  human: human(),
   KANTOR_LAT: env("KANTOR_LAT"),
   KANTOR_LONG: env("KANTOR_LONG"),
   tokenFile: env("TOKEN_FILE", "data/token.json"),
@@ -146,6 +156,18 @@ function saveOffice(text) {
     throw new UserError("Tulis seperti ini: -6.230255, 106.846840");
   saveEnv({ KANTOR_LAT: lat, KANTOR_LONG: lng });
   return (config.office = { lat, lng });
+}
+
+function saveLoc(text) {
+  const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(
+    text,
+  );
+  const lat = Number(m?.[1]),
+    lng = Number(m?.[2]);
+  if (!m || Math.abs(lat) > 90 || Math.abs(lng) > 180)
+    throw new UserError("Tulis seperti ini: -6.230255, 106.846840");
+  saveEnv({ HUMAN_LAT: lat, HUMAN_LONG: lng });
+  return (config.human = { lat, lng });
 }
 
 // ================= Login (OAuth2 PKCE) =================
@@ -464,6 +486,7 @@ const routes = {
     return { ok: true };
   },
   "/office": ({ text }) => saveOffice(String(text ?? "")),
+  "/loc": ({ text }) => saveLoc(String(text ?? "")),
   "/status": ({ lat, lng }) => currentShift(...position(lat, lng)),
   "/clock": async ({ lat, lng, event, photo, uploaded }) => {
     const match = /^data:image\/jpeg;base64,(.+)$/.exec(photo ?? "");
@@ -576,6 +599,7 @@ function renderPage() {
     office: config.office,
     KANTOR_LAT: config.KANTOR_LAT,
     KANTOR_LONG: config.KANTOR_LONG,
+    loc: config.human,
   }).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="id"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Absen</title>
@@ -707,6 +731,7 @@ function browserScript(boot) {
   const chosen = () => document.querySelector("[name=event]:checked").value;
   const REAL = boot.real;
   let OFFICE = boot.office;
+  let LOC = boot.loc;
   let pos,
     photo,
     uploaded = false,
@@ -806,11 +831,10 @@ function browserScript(boot) {
   showOffice();
 
   function showLoc() {
-    const text = OFFICE ? `${OFFICE.lat}, ${OFFICE.lng}` : "";
+    const text = LOC ? `${LOC.lat}, ${LOC.lng}` : "";
     $("loc").textContent = text || "belum diisi";
-    if (OFFICE)
-      $("loc").href =
-        `https://www.google.com/maps?q=${OFFICE.lat},${OFFICE.lng}`;
+    if (LOC)
+      $("loc").href = `https://www.google.com/maps?q=${LOC.lat},${LOC.lng}`;
     $("loctext").value = text;
     if (pos) showPos();
   }
@@ -847,7 +871,7 @@ function browserScript(boot) {
   };
   $("saveloc").onclick = async () => {
     try {
-      OFFICE = await api("/office", { text: $("loctext").value });
+      LOC = await api("/loc", { text: $("loctext").value });
       $("locmsg").className = "";
       $("locmsg").textContent =
         "Untuk menghitung jarak, tidak dikirim ke Talenta.";
