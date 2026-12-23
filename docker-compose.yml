@@ -1,0 +1,11 @@
+services:
+  login:
+    build: .
+    init: true
+    env_file: .env
+    ports:
+      # 127.0.0.1 = hanya bisa dibuka dari laptop ini. Jangan dihapus,
+      # karena layar VNC-nya tidak memakai password.
+      - "127.0.0.1:6080:6080"
+    volumes:
+      - ./data:/app/data
